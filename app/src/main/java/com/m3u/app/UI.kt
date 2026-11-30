@@ -3,12 +3,42 @@ package com.m3u.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme.typography
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
@@ -52,61 +84,73 @@ enum class LibFilter(val label: String) {
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val sources by vm.sources.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var openSourceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf<Item?>(null) }
-
-    val allItems = sources.flatMap { it.items }
-    val detail = allItems.find { it.id == detailId }
-    val openSource = sources.find { it.id == openSourceId }
 
     val now = playing
     if (now != null) {
-        PlayerScreen(now) { playing = null }
-        return
+        PlayerScreen(item = now, onClose = { playing = null })
+    } else {
+        MainScreen(vm = vm, sources = sources, onPlay = { playing = it })
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MainScreen(vm: AppViewModel, sources: List<Source>, onPlay: (Item) -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var openSourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val allItems = sources.flatMap { it.items }
+    val detail: Item? = allItems.firstOrNull { it.id == detailId }
+    val openSource: Source? = sources.firstOrNull { it.id == openSourceId }
 
     BackHandler(enabled = openSource != null) { openSourceId = null }
 
     Scaffold(
         bottomBar = {
             NavigationBar {
-                val tabs = listOf(
-                    "Sources" to "📚",
-                    "Library" to "⭐",
-                    "Downloads" to "⬇",
-                    "Settings" to "⚙"
-                )
-                tabs.forEachIndexed { i, (label, emoji) ->
+                val labels = listOf("Sources", "Library", "Downloads", "Settings")
+                val icons = listOf("📚", "⭐", "⬇", "⚙")
+                for (i in labels.indices) {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = {
                             tab = i
                             openSourceId = null
                         },
-                        icon = { Text(emoji) },
-                        label = { Text(label) }
+                        icon = { Text(icons[i]) },
+                        label = { Text(labels[i]) }
                     )
                 }
             }
         }
-    ) { pv ->
-        Box(Modifier.fillMaxSize().padding(pv)) {
-            when (tab) {
-                0 -> if (openSource == null) {
-                    SourcesTab(vm, sources) { openSourceId = it.id }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (tab == 0) {
+                if (openSource == null) {
+                    SourcesTab(
+                        vm = vm,
+                        sources = sources,
+                        onOpen = { src -> openSourceId = src.id }
+                    )
                 } else {
                     SourceItemsScreen(
                         source = openSource,
                         vm = vm,
                         onBack = { openSourceId = null },
-                        onItem = { detailId = it.id }
+                        onItem = { item -> detailId = item.id }
                     )
                 }
-                1 -> LibraryTab(sources) { detailId = it.id }
-                2 -> DownloadsTab(vm)
-                else -> SettingsTab(vm)
+            } else if (tab == 1) {
+                LibraryTab(
+                    sources = sources,
+                    onItem = { item -> detailId = item.id }
+                )
+            } else if (tab == 2) {
+                DownloadsTab(vm = vm)
+            } else {
+                SettingsTab(vm = vm)
             }
         }
     }
@@ -116,8 +160,8 @@ fun AppRoot(vm: AppViewModel) {
             item = detail,
             vm = vm,
             onPlay = {
-                playing = detail
                 detailId = null
+                onPlay(detail)
             },
             onDismiss = { detailId = null }
         )
@@ -131,7 +175,11 @@ fun SourcesTab(vm: AppViewModel, sources: List<Source>, onOpen: (Source) -> Unit
     val message by vm.message.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Sources", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Sources",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
         Text(
             "M3U playlist, HLS (.m3u8), ya MKV/MP4 link add karo.",
             style = MaterialTheme.typography.bodySmall,
@@ -170,9 +218,9 @@ fun SourcesTab(vm: AppViewModel, sources: List<Source>, onOpen: (Source) -> Unit
             )
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(sources, key = { it.id }) { s ->
+            items(sources, key = { src -> src.id }) { src ->
                 Card(
-                    onClick = { onOpen(s) },
+                    onClick = { onOpen(src) },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                 ) {
                     Row(
@@ -181,17 +229,19 @@ fun SourcesTab(vm: AppViewModel, sources: List<Source>, onOpen: (Source) -> Unit
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                s.name,
+                                src.name,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${s.items.size} items",
+                                "${src.items.size} items",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        TextButton(onClick = { vm.removeSource(s.id) }) { Text("Delete") }
+                        TextButton(onClick = { vm.removeSource(src.id) }) {
+                            Text("Delete")
+                        }
                     }
                 }
             }
@@ -207,8 +257,8 @@ fun SourceItemsScreen(
     onItem: (Item) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val shown = source.items.filter {
-        query.isBlank() || it.title.contains(query, ignoreCase = true)
+    val shown = source.items.filter { item ->
+        query.isBlank() || item.title.contains(query, ignoreCase = true)
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
@@ -235,12 +285,14 @@ fun SourceItemsScreen(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall
             )
-            Button(onClick = { vm.download(source.items) }) { Text("Download all") }
+            Button(onClick = { vm.download(source.items) }) {
+                Text("Download all")
+            }
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.id }) { item ->
-                ItemRow(item) { onItem(item) }
+            items(shown, key = { item -> item.id }) { item ->
+                ItemRow(item = item, onClick = { onItem(item) })
             }
         }
     }
@@ -250,21 +302,25 @@ fun SourceItemsScreen(
 fun LibraryTab(sources: List<Source>, onItem: (Item) -> Unit) {
     var filter by rememberSaveable { mutableStateOf(LibFilter.ALL) }
     val all = sources.flatMap { it.items }
-    val shown = all.filter {
+    val shown = all.filter { item ->
         when (filter) {
             LibFilter.ALL -> true
-            LibFilter.FAV -> it.favourite
-            LibFilter.LIKE -> it.liked
-            LibFilter.PLAN -> it.tag == Tag.PLAN
-            LibFilter.WATCH -> it.tag == Tag.WATCHING
-            LibFilter.DONE -> it.tag == Tag.COMPLETED
+            LibFilter.FAV -> item.favourite
+            LibFilter.LIKE -> item.liked
+            LibFilter.PLAN -> item.tag == Tag.PLAN
+            LibFilter.WATCH -> item.tag == Tag.WATCHING
+            LibFilter.DONE -> item.tag == Tag.COMPLETED
         }
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Library", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Library",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            LibFilter.entries.forEach { f ->
+            for (f in LibFilter.entries) {
                 FilterChip(
                     selected = filter == f,
                     onClick = { filter = f },
@@ -281,8 +337,8 @@ fun LibraryTab(sources: List<Source>, onItem: (Item) -> Unit) {
             )
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.id }) { item ->
-                ItemRow(item) { onItem(item) }
+            items(shown, key = { item -> item.id }) { item ->
+                ItemRow(item = item, onClick = { onItem(item) })
             }
         }
     }
@@ -293,7 +349,11 @@ fun DownloadsTab(vm: AppViewModel) {
     val tasks by vm.downloads.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Downloads", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Downloads",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
         Row {
             OutlinedButton(onClick = { vm.stopDownloads() }) { Text("Stop") }
             Spacer(Modifier.width(8.dp))
@@ -301,10 +361,13 @@ fun DownloadsTab(vm: AppViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         if (tasks.isEmpty()) {
-            Text("Abhi koi download nahi.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Abhi koi download nahi.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(tasks, key = { it.id }) { t ->
+            items(tasks, key = { t -> t.id }) { t ->
                 Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
@@ -314,7 +377,7 @@ fun DownloadsTab(vm: AppViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                         LinearProgressIndicator(
-                            progress = t.progress,
+                            progress = { t.progress },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
                         )
                         Text(
@@ -333,7 +396,11 @@ fun SettingsTab(vm: AppViewModel) {
     val parallel by vm.parallel.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Settings",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
         Spacer(Modifier.height(12.dp))
 
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -377,7 +444,9 @@ fun SettingsTab(vm: AppViewModel) {
             Column(Modifier.padding(12.dp)) {
                 Text("Data", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
-                Button(onClick = { vm.clearAll() }) { Text("Sab sources delete karo") }
+                Button(onClick = { vm.clearAll() }) {
+                    Text("Sab sources delete karo")
+                }
             }
         }
 
@@ -387,7 +456,7 @@ fun SettingsTab(vm: AppViewModel) {
             Column(Modifier.padding(12.dp)) {
                 Text("About", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "M3U Player v1.0. Player: ExoPlayer (Media3). Sirf bina login wale links chalte hain. DRM content support nahi hai.",
+                    "M3U Player v1.0. Player: ExoPlayer (Media3). DRM content support nahi hai.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -397,13 +466,16 @@ fun SettingsTab(vm: AppViewModel) {
 
 @Composable
 fun ItemRow(item: Item, onClick: () -> Unit) {
-    val tags = buildList {
-        if (item.tag != Tag.NONE) add(item.tag.label)
-        if (item.favourite) add("★ Favourite")
-        if (item.liked) add("♥ Liked")
-        if (item.hls) add("HLS")
-    }
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    val tags = mutableListOf<String>()
+    if (item.tag != Tag.NONE) tags.add(item.tag.label)
+    if (item.favourite) tags.add("★ Favourite")
+    if (item.liked) tags.add("♥ Liked")
+    if (item.hls) tags.add("HLS")
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+    ) {
         Column(Modifier.padding(12.dp)) {
             Text(
                 item.title,
@@ -438,12 +510,16 @@ fun ItemSheet(item: Item, vm: AppViewModel, onPlay: () -> Unit, onDismiss: () ->
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) { Text("▶  Play") }
+            Button(onClick = onPlay, modifier = Modifier.fillMaxWidth()) {
+                Text("▶  Play")
+            }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { vm.download(listOf(item)) },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("⬇  Download") }
+            ) {
+                Text("⬇  Download")
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
@@ -464,7 +540,7 @@ fun ItemSheet(item: Item, vm: AppViewModel, onPlay: () -> Unit, onDismiss: () ->
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Tag.entries.forEach { t ->
+                for (t in Tag.entries) {
                     FilterChip(
                         selected = item.tag == t,
                         onClick = { vm.updateItem(item.copy(tag = t)) },
